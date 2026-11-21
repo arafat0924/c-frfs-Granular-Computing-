@@ -71,8 +71,15 @@
   .gt { display:flex; flex-direction:column; gap:.5rem; }
   .soon { display:flex; align-items:center; gap:.55rem; font:300 clamp(.78rem, 1.5vw, .92rem)/1.35 var(--font); color:var(--muted); }
   .soon i { flex:none; width:.5rem; height:.5rem; border-radius:50%; background:#e0a032; box-shadow:0 0 0 3px rgba(224,160,50,.2); }
-  .go.static { cursor:default; }
-  .go.static:hover, .go.static:active { transform:none; }
+  .soon i { background:var(--good); box-shadow:0 0 0 3px rgba(47,166,111,.2); }
+  .go.busy .soon i { animation:blink 1s ease-in-out infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .live { margin:1rem 0 0; display:grid; grid-template-columns:auto 1fr 1fr; gap:.35rem 1.2rem; align-items:center; font-size:.88rem; }
+  .live > span { color:var(--muted); }
+  .live b { font-weight:600; font-variant-numeric:tabular-nums; }
+  .live b.up { color:var(--good); } .live b.dn { color:var(--bad); }
+  .live small { color:var(--muted); font-weight:300; }
+  .live .h { font-size:.78rem; color:var(--faint); }
   .go svg { flex:none; width:clamp(2.6rem, 6vw, 4.2rem); height:auto; fill:none; stroke:var(--ink); stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
 
   /* quiet controls */
@@ -89,6 +96,7 @@
   .tog input::after { content:""; position:absolute; top:.15rem; left:.15rem; width:.9rem; height:.9rem; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.3); transition:transform .2s; }
   .tog input:checked { background:var(--ink); }
   .tog input:checked::after { transform:translateX(.9rem); }
+  .controls.locked { pointer-events:none; opacity:.45; transition:opacity .2s; }
   .status { min-height:1.5em; margin:1.1rem 0 0; text-align:center; color:var(--muted); }
   .status.err { color:var(--bad); font-weight:400; }
 
@@ -225,8 +233,8 @@
 
     <div class="pill-wrap">
       <div class="glow" aria-hidden="true"></div>
-      <button class="go static" id="go" type="button" aria-disabled="true" aria-describedby="soon">
-        <span class="gt"><span id="goText">Run the vote</span><small id="soon" class="soon"><i></i>Live runs coming soon. Tested locally, still in development.</small></span>
+      <button class="go" id="go" type="button" aria-describedby="soon">
+        <span class="gt"><span id="goText">Run the vote</span><small id="soon" class="soon"><i></i>Runs live on a cloud server. The first run can take about 20 s to wake it up.</small></span>
         <svg viewBox="0 0 48 48" aria-hidden="true">
           <path d="M5 9h38L28 26.5V38l-8 4V26.5L5 9Z"/>
           <path d="M11 15.5h26"/><circle cx="17" cy="4.5" r="1.4"/><circle cx="25" cy="3.5" r="1.4"/><circle cx="32" cy="5" r="1.4"/>
@@ -239,6 +247,10 @@
         <button role="radio" aria-checked="true" class="on" data-v="nslkdd">NSL-KDD</button>
         <button role="radio" aria-checked="false" data-v="cici2023">CIC-IoT2023</button>
       </div>
+      <div class="num" data-min="4" data-max="20">Columns<button type="button" data-d="-1" aria-label="Fewer columns">−</button><span id="k">12</span><button type="button" data-d="1" aria-label="More columns">+</button></div>
+      <div class="num" data-min="3" data-max="30">Runs<button type="button" data-d="-1" aria-label="Fewer runs">−</button><span id="runs">10</span><button type="button" data-d="1" aria-label="More runs">+</button></div>
+      <label class="tog" title="Keeps rare attack types in every 300-row sample"><input id="fair" type="checkbox" checked>Fair sampling</label>
+      <label class="tog" title="FRFS ties are broken at random instead of by column order in the file"><input id="rt" type="checkbox" checked>Random tie-breaking</label>
     </div>
     <p id="status" class="status" role="status" aria-live="polite"></p>
 
@@ -302,6 +314,7 @@
   <p><b>The consensus.</b> C-FRFS runs FRFS 30 times, each on a fresh 300-row sample, and keeps the columns that at least half the runs picked. The kept columns are original, readable ones, unlike PCA.</p>
   <p><b>The test.</b> 5-fold cross-validation on 20,000 rows, k = 12 columns for every method, scored with kNN and a decision tree. Compared with all columns, one FRFS run on 300 or 1,000 rows, mutual information, chi-squared and PCA.</p>
   <p><b>Data.</b> NSL-KDD (41 columns, 5 classes) and CIC-IoT2023 (39 columns, benign plus 7 attack families).</p>
+  <p><b>Live runs.</b> The button runs the real code on cloud CPUs. It splits the 20,000 rows 80/20, runs the vote on the 80% only, then trains a decision tree and kNN on the kept columns and on all columns and scores them on the 20% the vote never saw. One split instead of five folds, so live numbers move more than the measured ones.</p>
 </dialog>
 
 <dialog id="limits" class="popup">
@@ -323,6 +336,10 @@ const fx = (x, d) => x == null || x === '' ? '–' : Number(x).toFixed(d);
 const METHOD = {none:'All columns', cfrfs:'C-FRFS', frfs_300:'One FRFS run, 300 rows', frfs_1000:'One FRFS run, 1,000 rows',
   mi:'Mutual information', chi2:'Chi-squared', pca:'PCA', cfrfs_top12:'C-FRFS, top 12', mi_matched:'Mutual information, same size'};
 const meth = c => METHOD[c] || c;
+const API_BASE = '';                                    // build_static.py writes the Modal URL here; '' = the server that sent this page
+const api = path => (API_BASE || location.origin) + path;
+const rt = () => $('rt').checked;                       // random tie-breaking switch
+const sfx = () => rt() ? '_rt' : '';                    // result sets of the random-ties run end in _rt
 
 // ---- segmented controls
 function seg(id, onChange) {
@@ -335,6 +352,12 @@ function seg(id, onChange) {
   return () => root.querySelector('.on').dataset.v;
 }
 const dataset = seg('ds', () => { paintScores(); showVote(); });
+$('rt').addEventListener('change', () => { paintScores(); showVote(); if ($('results').open) paintResults(); });
+document.querySelectorAll('.num').forEach(n => n.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const s = n.querySelector('span');
+  s.textContent = Math.max(+n.dataset.min, Math.min(+n.dataset.max, +s.textContent + +b.dataset.d));
+}));
 const clf = seg('clf', () => paintScores());
 const rset = seg('rset', () => paintResults());
 
@@ -373,12 +396,13 @@ function fillScore(el, row, text, cls) {
   el.querySelector('p').textContent = text;
 }
 async function paintScores() {
-  const set = dataset() === 'nslkdd' ? 'nslkdd' : 'cici_group';
+  const set = (dataset() === 'nslkdd' ? 'nslkdd' : 'cici_group') + sfx();
   let d; try { d = await getResults(set); } catch { fillScore($('sc1'), null, 'Could not load results.'); fillScore($('sc2'), null, ''); return; }
   const by = byCond(d.rows), c = by.cfrfs?.[clf()], a = by.none?.[clf()];
-  if (!c || !a) return;
+  if (!c || !a || set !== (dataset() === 'nslkdd' ? 'nslkdd' : 'cici_group') + sfx()) return;   // switches moved on while loading
   const diff = c.macro_f1_mean - a.macro_f1_mean, tie = Math.abs(diff) < Math.max(c.macro_f1_std, a.macro_f1_std);
-  fillScore($('sc1'), c, `${c.n_features} of ${a.n_features} columns · ${Math.abs(diff).toFixed(3)} ${diff >= 0 ? 'higher' : 'lower'}${tie ? ', within the spread' : ''}`,
+  const nf = c.n_features_mean ?? c.n_features;           // random ties: the vote size varies by fold
+  fillScore($('sc1'), c, `${nf} of ${a.n_features} columns · ${Math.abs(diff).toFixed(3)} ${diff >= 0 ? 'higher' : 'lower'}${tie ? ', within the spread' : ''}`,
             tie ? '' : diff >= 0 ? 'up' : 'dn');
   fillScore($('sc2'), a, `${a.n_features} columns · ± ${fx(a.macro_f1_std, 3)} between folds`);
 }
@@ -390,15 +414,16 @@ function table(head, rows, textCols = [0]) {
     '</tbody></table></div>';
 }
 async function paintResults() {
-  const set = rset(), body = $('rbody');
+  const set = rset() + sfx(), body = $('rbody');
   let d; try { d = await getResults(set); } catch { body.innerHTML = '<p class="note">Could not load results.</p>'; return; }
-  if (set !== rset()) return;                          // the picker moved on while this loaded
+  if (set !== rset() + sfx()) return;                  // the pickers moved on while this loaded
   const by = byCond(d.rows), conds = Object.keys(by), best = {};
   ['knn', 'dt'].forEach(m => { best[m] = conds.filter(k => k !== 'none' && by[k][m]).reduce((a, b) => by[b][m].macro_f1_mean > by[a][m].macro_f1_mean ? b : a); });
   const cell = x => x ? `${fx(x.macro_f1_mean, 3)}<i>± ${fx(x.macro_f1_std, 3)}</i>` : '–';
 
-  let h = '<h4>Scores</h4>' + table(['Method', 'Columns', 'kNN', 'Decision tree'], conds.map(k => {
-    const kn = by[k].knn, dt = by[k].dt, nf = (kn || dt).n_features;
+  let h = `<p class="note">${rt() ? 'Run with random tie-breaking.' : 'Original run, ties broken by column order.'} Follows the "Random tie-breaking" switch on the page.</p>`;
+  h += '<h4>Scores</h4>' + table(['Method', 'Columns', 'kNN', 'Decision tree'], conds.map(k => {
+    const kn = by[k].knn, dt = by[k].dt, nf = (kn || dt).n_features_mean ?? (kn || dt).n_features;
     return {cls: k === 'none' ? 'base' : (best.knn === k || best.dt === k ? 'best' : ''), cells: [esc(meth(k)), nf < 0 ? 'new (PCA)' : nf, cell(kn), cell(dt)]};
   })) + '<p class="note">Bold: the best method that uses fewer columns, for at least one classifier.</p>';
 
@@ -422,30 +447,107 @@ async function paintResults() {
 }
 paintScores();
 
-// ---- the vote, recorded from the last full run (live runs are switched off while this is in development).
-// fold 1 of 5 of the --fixed experiment: results_fixed/nslkdd_freq.npz and results_fixed_cici2023_group/cici2023_freq.npz;
+// ---- the vote. A recorded vote from the last full 5-fold run is shown until someone presses Run.
+// Recorded = fold 1 of 5. File order: results_fixed*/*_freq.npz; random ties: results_fixed_rt*/*_freq.npz.
 // agree = within_resamples for cfrfs in the matching *_stability.json
 const RECORDED = {"nslkdd":{"names":["duration","protocol_type","service","flag","src_bytes","dst_bytes","land","wrong_fragment","urgent","hot","num_failed_logins","logged_in","num_compromised","root_shell","su_attempted","num_root","num_file_creations","num_shells","num_access_files","num_outbound_cmds","is_host_login","is_guest_login","count","srv_count","serror_rate","srv_serror_rate","rerror_rate","srv_rerror_rate","same_srv_rate","diff_srv_rate","srv_diff_host_rate","dst_host_count","dst_host_srv_count","dst_host_same_srv_rate","dst_host_diff_srv_rate","dst_host_same_src_port_rate","dst_host_srv_diff_host_rate","dst_host_serror_rate","dst_host_srv_serror_rate","dst_host_rerror_rate","dst_host_srv_rerror_rate"],"freq":[1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.93,0.17,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.4,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.03,0.8,0.2,0.37,0.0,0.1,0.0,0.0,0.0,0.0,0.0],"kept":[0,1,2,3,4,5,6,7,8,9,22,31],"runs":30,"agree":0.8409},"cici2023":{"names":["Header_Length","Protocol Type","Time_To_Live","Rate","fin_flag_number","syn_flag_number","rst_flag_number","psh_flag_number","ack_flag_number","ece_flag_number","cwr_flag_number","ack_count","syn_count","fin_count","rst_count","HTTP","HTTPS","DNS","Telnet","SMTP","SSH","IRC","TCP","UDP","DHCP","ARP","ICMP","IGMP","IPv","LLC","Tot sum","Min","Max","AVG","Std","Tot size","IAT","Number","Variance"],"freq":[1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,0.1,0.03,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.03,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.87,0.03,0.0,0.0,0.0,0.93,0.0],"kept":[0,1,2,3,4,5,6,7,8,9,32,37],"runs":30,"agree":0.8851}};
-function showVote() {
-  const v = RECORDED[dataset()], el = $('bars');
-  el.textContent = ''; el.classList.add('done');
-  v.names.forEach((n, i) => {
-    const r = document.createElement('div'); r.className = 'row' + (v.kept.includes(i) ? ' kept' : '');
+const RECORDED_RT = {"nslkdd":{"names":["duration","protocol_type","service","flag","src_bytes","dst_bytes","land","wrong_fragment","urgent","hot","num_failed_logins","logged_in","num_compromised","root_shell","su_attempted","num_root","num_file_creations","num_shells","num_access_files","num_outbound_cmds","is_host_login","is_guest_login","count","srv_count","serror_rate","srv_serror_rate","rerror_rate","srv_rerror_rate","same_srv_rate","diff_srv_rate","srv_diff_host_rate","dst_host_count","dst_host_srv_count","dst_host_same_srv_rate","dst_host_diff_srv_rate","dst_host_same_src_port_rate","dst_host_srv_diff_host_rate","dst_host_serror_rate","dst_host_srv_serror_rate","dst_host_rerror_rate","dst_host_srv_rerror_rate"],"freq":[0.4,0.17,1.0,0.4,0.23,0.27,0.27,0.23,0.2,0.13,0.2,0.2,0.23,0.23,0.27,0.17,0.3,0.23,0.23,0.2,0.27,0.17,0.53,0.27,0.1,0.27,0.1,0.3,0.17,0.3,0.2,0.97,0.33,0.67,0.3,0.3,0.3,0.3,0.2,0.17,0.23],"kept":[2,22,31,33],"runs":30,"agree":0.2366},"cici2023":{"names":["Header_Length","Protocol Type","Time_To_Live","Rate","fin_flag_number","syn_flag_number","rst_flag_number","psh_flag_number","ack_flag_number","ece_flag_number","cwr_flag_number","ack_count","syn_count","fin_count","rst_count","HTTP","HTTPS","DNS","Telnet","SMTP","SSH","IRC","TCP","UDP","DHCP","ARP","ICMP","IGMP","IPv","LLC","Tot sum","Min","Max","AVG","Std","Tot size","IAT","Number","Variance"],"freq":[1.0,0.23,0.27,0.27,0.43,0.33,0.3,0.23,0.3,0.13,0.27,0.33,0.2,0.17,0.37,0.27,0.17,0.13,0.27,0.2,0.2,0.23,0.37,0.4,0.3,0.2,0.23,0.23,0.33,0.23,0.23,0.3,0.67,0.27,0.27,0.23,0.27,0.83,0.33],"kept":[0,32,37],"runs":30,"agree":0.2379}};
+let running = false, liveRuns = 0;
+const status = (msg, err) => { $('status').textContent = msg; $('status').classList.toggle('err', !!err); };
+const goText = t => { $('goText').textContent = t; };
+
+function buildBars(names, freq, kept) {
+  const el = $('bars'); el.textContent = ''; el.classList.remove('done');
+  names.forEach((n, i) => {
+    const r = document.createElement('div'); r.className = 'row'; r.id = 'r' + i;
     r.innerHTML = '<span class="nm"></span><span class="tr"><i></i></span><span class="v"></span>';
     r.querySelector('.nm').textContent = n; r.querySelector('.nm').title = n;
-    r.querySelector('.v').textContent = Math.round(v.freq[i] * 100) + '%';
     el.appendChild(r);
   });
-  requestAnimationFrame(() => requestAnimationFrame(() =>        // let the bars grow in from zero
-    el.querySelectorAll('.row i').forEach((b, i) => { b.style.width = v.freq[i] * 100 + '%'; })));
-  $('voteLabel').textContent = `Last run · ${v.names.length} columns · ${v.runs} runs`;
-  $('voteTitle').textContent = `Kept ${v.kept.length} of ${v.names.length} columns`;
-  const low = v.kept.filter(i => v.freq[i] < 0.5).map(i => esc(v.names[i]));
-  $('verdict').innerHTML = `<b>${v.kept.map(i => esc(v.names[i])).join(', ')}</b>
-    <p>${low.length ? `Fewer than ${v.kept.length} columns passed 50%, so the next most-voted (${low.join(', ')}) was added to reach ${v.kept.length}. ` : ''}The ${v.runs} single runs agreed ${v.agree.toFixed(2)} on average (1.00 = every run picked the same columns). That gap is why a single run can't be trusted.</p>`;
+  requestAnimationFrame(() => requestAnimationFrame(() => paint(freq, kept)));   // let the bars grow in from zero
 }
-$('status').textContent = 'Showing the recorded vote from the last full run (first of 5 folds).';
+function paint(freq, kept) {
+  freq.forEach((f, i) => {
+    const r = $('r' + i); if (!r) return;
+    r.querySelector('i').style.width = f * 100 + '%';
+    r.querySelector('.v').textContent = Math.round(f * 100) + '%';
+    if (kept) r.classList.toggle('kept', kept.includes(i));
+  });
+  if (kept) $('bars').classList.add('done');
+}
+function keptText(names, kept, freq, runs, agree) {
+  const low = kept.filter(i => freq[i] < 0.5).map(i => esc(names[i]));
+  return `<b>${kept.map(i => esc(names[i])).join(', ')}</b>
+    <p>${low.length ? `Fewer than ${kept.length} columns passed 50%, so the next most-voted (${low.join(', ')}) ${low.length > 1 ? 'were' : 'was'} added to reach ${kept.length}. ` : ''}The ${runs} single runs agreed ${agree.toFixed(2)} on average (1.00 = every run picked the same columns). That gap is why a single run can't be trusted.</p>`;
+}
+function showVote() {
+  if (running) return;
+  const v = (rt() ? RECORDED_RT : RECORDED)[dataset()];
+  buildBars(v.names, v.freq, v.kept);
+  $('voteLabel').textContent = `Recorded run · ${v.names.length} columns · ${v.runs} runs`;
+  $('voteTitle').textContent = `Kept ${v.kept.length} of ${v.names.length} columns`;
+  $('verdict').innerHTML = keptText(v.names, v.kept, v.freq, v.runs, v.agree);
+  status('Showing a recorded vote from the last full run. Press "Run the vote" for a live one.');
+  goText('Run the vote');
+}
+
+// ---- live run: Server-Sent Events read with fetch, so a closed stream can never restart a run
+function handle(ev, d, tieLabel) {
+  if (ev === 'start') {
+    liveRuns = d.runs;
+    buildBars(d.names, d.names.map(() => 0));
+    $('voteLabel').textContent = `Live run · ${d.names.length} columns · ${d.runs} runs · ${tieLabel}`;
+    $('voteTitle').textContent = 'Voting…'; $('verdict').innerHTML = '';
+    status(`Running ${d.runs} FRFS runs in parallel, each on 300 of ${d.n_train.toLocaleString()} training rows…`);
+    goText(`Run 0 of ${d.runs}`);
+  } else if (ev === 'run') {
+    paint(d.freq); goText(`Run ${d.i} of ${d.runs}`);
+  } else if (ev === 'done') {
+    paint(d.freq, d.selected);
+    $('voteTitle').textContent = `Kept ${d.selected.length} of ${d.names.length} columns`;
+    $('verdict').innerHTML = keptText(d.names, d.selected, d.freq, liveRuns, d.jaccard) +
+      '<div class="live" id="live"><span class="h" style="grid-column:1/-1">Training a decision tree and kNN on the kept columns…</span></div>';
+    status('Vote done. Checking accuracy on held-out rows…'); goText('Checking accuracy…');
+  } else if (ev === 'score') {
+    const row = (name, s) => `<span>${name}</span><b class="${s.kept >= s.all ? 'up' : 'dn'}">${s.kept.toFixed(3)} <small>with ${d.n_kept}</small></b><b>${s.all.toFixed(3)} <small>with all ${d.n_all}</small></b>`;
+    $('live').innerHTML = '<span class="h">Live check, macro-F1</span><span class="h">Kept columns</span><span class="h">All columns</span>' +
+      row('Decision tree', d.dt) + row('kNN', d.knn) +
+      `<span class="h" style="grid-column:1/-1">Trained on ${d.n_train.toLocaleString()} rows, tested on ${d.n_test.toLocaleString()} held-out rows the vote never saw.</span>`;
+    status('Done. Everything above came from this live run.'); goText('Run again');
+  } else if (ev === 'error') { status(d.msg, true); goText('Run the vote'); }
+}
+async function start() {
+  if (running) return;
+  running = true;
+  document.querySelector('.controls').classList.add('locked');
+  $('go').classList.add('busy'); goText('Connecting…');
+  status('Connecting to the cloud server. The first run can take about 20 s while it wakes up.');
+  const tieLabel = rt() ? 'random tie-breaking' : 'ties by column order';
+  const p = new URLSearchParams({dataset: dataset(), k: $('k').textContent, runs: $('runs').textContent,
+    stratify: $('fair').checked ? 1 : 0, random_ties: rt() ? 1 : 0, seed: Math.floor(Math.random() * 1e6)});
+  try {
+    const r = await fetch(api('/api/demo?') + p);
+    if (!r.ok) {
+      let m = 'error ' + r.status; try { m = (await r.json()).error || m; } catch {}
+      status('Could not start: ' + m, true); goText('Run the vote'); return;
+    }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const {value, done} = await rd.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i; while ((i = buf.indexOf('\n\n')) >= 0) {
+        const blk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (blk.match(/^event: (.*)$/m) || [])[1], dt = (blk.match(/^data: (.*)$/m) || [])[1];
+        if (ev && dt) handle(ev, JSON.parse(dt), tieLabel);
+      }
+    }
+  } catch (e) { status('Connection lost. Please try again.', true); goText('Run the vote'); }
+  finally { running = false; $('go').classList.remove('busy'); document.querySelector('.controls').classList.remove('locked'); }
+}
+$('go').onclick = start;
+
 showVote();
+fetch(api('/api/health')).catch(() => {});             // wake the cloud server early, so the first click is fast
 </script>
 </body>
 </html>

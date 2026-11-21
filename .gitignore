@@ -25,3 +25,5 @@ Thumbs.db
 
 # build output
 webapp/dist/
+# demo arrays (made by modal_app/prepare_data.py, stored in the Modal volume)
+modal_app/build/

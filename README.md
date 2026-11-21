@@ -1,6 +1,6 @@
 # C-FRFS — Consensus Fuzzy-Rough Feature Selection
 
-**Live demo: [cfrfs.arafatcodes.dev](https://cfrfs.arafatcodes.dev)**
+**Live demo: [cfrfs.arafatcodes.dev](https://cfrfs.arafatcodes.dev)** — press *Run the vote* to run C-FRFS live on cloud CPUs and see the selected columns and their accuracy.
 
 Network intrusion detection works on traffic records with dozens of columns, and most of them do not help to spot attacks. Fuzzy-rough feature selection (FRFS) picks a small set of the *original* columns, so the result stays readable, unlike PCA. But FRFS is unstable: run it on a different sample and it picks different columns.
 
@@ -31,6 +31,17 @@ All numbers are macro-F1 means over 5 folds, read from the `results_*` folders i
    - Accuracy drops, e.g. NSL-KDD decision tree 0.642 against 0.770 with all columns.
    - The vote is far more stable across folds than a single FRFS run: 0.64 against 0.26 on NSL-KDD, and 0.85 against 0.23 on CIC-IoT2023.
 
+## Live demo
+
+The page is static (served by nginx). The *Run the vote* button calls a small API on [Modal](https://modal.com), which runs the real code on 8 CPU cores:
+
+1. split the dataset (20,000 rows) 80/20, stratified;
+2. run FRFS on 30 (or fewer) 300-row samples of the 80%, in parallel, and stream each finished run to the page;
+3. keep the columns picked by at least half of the runs;
+4. train a decision tree and kNN on the kept columns and on all columns, and score both on the held-out 20%.
+
+The *Random tie-breaking* switch (on by default) chooses between the honest version and the original file-order behaviour, so the column-order effect can be seen live. No GPU is used: FRFS and the classifiers are CPU code (numpy, scikit-learn). An idle server shuts down after 3 minutes and needs about 20 s to wake up; the page wakes it when it loads.
+
 ## Repository
 
 | Path | What it is |
@@ -41,7 +52,8 @@ All numbers are macro-F1 means over 5 folds, read from the `results_*` folders i
 | `src/evaluate.py`, `src/run_all.py` | 5-fold experiment and command-line entry point |
 | `src/attack_map.py`, `src/figures.py`, `src/robustness.py`, `src/reproduce.py` | per-class columns, charts, sample-size sweep, determinism check |
 | `scripts/` | CIC-IoT2023 download and the FRFS saturation curve |
-| `webapp/` | the web page, a small local server, and the static-site builder |
+| `modal_app/` | the live demo: run logic (`live.py`), the Modal app (`cfrfs_modal.py`), data preparation |
+| `webapp/` | the web page, a small local test server, and the static-site builder |
 | `results*/` | result tables (JSON/CSV) and charts for every run |
 
 ## Run it
@@ -61,8 +73,16 @@ python -m src.run_all --fixed --random-ties --runs 30 # with random tie-breaking
 
 # CIC-IoT2023: python scripts/fetch_cici2023.py, then --dataset cici2023 --labels group
 
+# live demo on Modal (pip install modal fastapi; modal setup)
+python -m modal_app.prepare_data nslkdd               # -> modal_app/build/nslkdd.npz
+modal volume create cfrfs-data
+modal volume put cfrfs-data modal_app/build/nslkdd.npz /nslkdd.npz
+modal run --detach -m modal_app.cfrfs_modal::prepare_cici   # CIC-IoT2023, prepared on Modal (~5 min)
+modal deploy -m modal_app.cfrfs_modal                 # prints the API URL
+
 # web page
-python -m webapp.build_static                         # static site in webapp/dist/
+python -m webapp.build_static --api https://<your-modal-url>   # static site in webapp/dist/
+python -m modal_app.test_live                         # self-test of the live run logic
 ```
 
 ## Data

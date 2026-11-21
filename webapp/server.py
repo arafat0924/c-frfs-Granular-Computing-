@@ -1,4 +1,4 @@
-"""C-FRFS web app: results viewer + live demo. Standard library only.
+"""C-FRFS web app for local testing: results viewer + live demo (the public site is static + Modal, see modal_app/).
 
     .venv/bin/python -m webapp.server --host 172.17.0.1 --port 8094
 
@@ -20,7 +20,8 @@ from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
-from src import cfrfs, cici, data
+from modal_app import live
+from src import cici, data
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -31,6 +32,10 @@ SETS = {
     "nslkdd": ("results_fixed", "nslkdd"),
     "cici_group": ("results_fixed_cici2023_group", "cici2023"),
     "cici_binary": ("results_fixed_cici2023_binary", "cici2023"),
+    # the same three with random tie-breaking (--random-ties)
+    "nslkdd_rt": ("results_fixed_rt", "nslkdd"),
+    "cici_group_rt": ("results_fixed_rt_cici2023_group", "cici2023"),
+    "cici_binary_rt": ("results_fixed_rt_cici2023_binary", "cici2023"),
 }
 FIG_RE = re.compile(r"^fig[0-9a-z_]+\.png$")
 
@@ -39,23 +44,32 @@ _data_lock = threading.Lock()
 _data_cache: dict = {}             # dataset -> (X, y, names); ~6 MB each after the 20k cap
 
 
+_pool = None                       # worker processes for the live demo, started on first use
+
+
+def get_pool():
+    global _pool
+    with _data_lock:
+        if _pool is None:
+            from concurrent.futures import ProcessPoolExecutor
+            _pool = ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 1))
+        return _pool
+
+
 def get_data(dataset: str):
     with _data_lock:
         if dataset not in _data_cache:
-            if dataset == "nslkdd":
+            npz = os.path.join(ROOT, "modal_app", "build", f"{dataset}.npz")   # same arrays the Modal demo uses
+            if os.path.exists(npz):
+                d = np.load(npz)
+                _data_cache[dataset] = (d["X"], d["y"], [str(n) for n in d["names"]])
+            elif dataset == "nslkdd":
                 _data_cache[dataset] = data.load_nslkdd(
                     os.path.join(ROOT, "data", "KDDTrain.txt"), cap=20000, seed=0)
             else:
                 _data_cache[dataset] = cici.load_cici2023(
                     os.path.join(ROOT, "data", "cici2023"), cap=20000, seed=0, labels="group")
         return _data_cache[dataset]
-
-
-def _intarg(q, name, lo, hi, default):
-    v = int(q.get(name, [default])[0])
-    if not lo <= v <= hi:
-        raise ValueError(f"{name} must be {lo}..{hi}")
-    return v
 
 
 def read_results(set_name: str) -> dict:
@@ -128,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/fonts/lexend-latin.woff2":
                 with open(os.path.join(HERE, "fonts", "lexend-latin.woff2"), "rb") as f:
                     return self._send(200, f.read(), "font/woff2", [("Cache-Control", "max-age=2592000")])
+            if u.path == "/api/health":
+                return self._json(200, {"ok": True})
             if u.path == "/api/results":
                 s = q.get("set", [""])[0]
                 if s not in SETS:
@@ -147,13 +163,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _demo(self, q):
         try:
-            dataset = q.get("dataset", [""])[0]
-            if dataset not in ("nslkdd", "cici2023"):
-                raise ValueError("unknown dataset")
-            k = _intarg(q, "k", 4, 20, 12)
-            runs = _intarg(q, "runs", 3, 30, 10)
-            stratify = bool(_intarg(q, "stratify", 0, 1, 1))
-            seed = _intarg(q, "seed", 0, 1_000_000, 0)
+            p = live.parse({k: v[0] for k, v in q.items()})
         except ValueError as e:
             return self._json(400, {"error": str(e)})
         if not _demo_lock.acquire(blocking=False):
@@ -164,20 +174,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
+            dataset = p.pop("dataset")
             if dataset not in _data_cache:
                 self._sse("status", {"msg": "loading data (first time only, up to 30 s)"})
             X, y, names = get_data(dataset)
-            self._sse("start", {"names": list(names), "runs": runs})
-
-            def progress(i, n, freq, masks):          # a failed write (browser left) aborts the run
-                self._sse("run", {"i": i, "runs": n, "freq": np.round(freq, 4).tolist()})
-
-            mask, freq, masks = cfrfs.cfrfs(X, y, k=k, n_runs=runs, n_boot=300, seed=seed,
-                                            stratify=stratify, progress=progress)
-            self._sse("done", {"selected": np.flatnonzero(mask).tolist(), "names": list(names),
-                               "freq": np.round(freq, 4).tolist(),
-                               "jaccard": round(cfrfs.mean_jaccard(masks), 4)})
-        except (BrokenPipeError, ConnectionResetError):
+            for ev, payload in live.vote_events(X, y, names, pool=get_pool(), **p):
+                self._sse(ev, payload)                  # a failed write (browser left) ends the run
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:                         # shown in the page, details stay in the journal
             sys.stderr.write(f"demo error: {e!r}\n")
