@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="195" height="28" viewBox="0 0 195 28" role="img" aria-label="fuzzy-rough-learn: 0.2.2">
+<clipPath id="r"><rect width="195" height="28" rx="14"/></clipPath>
+<g clip-path="url(#r)"><rect width="139" height="28" fill="#111216"/><rect x="139" width="56" height="28" fill="#e9e9ef"/></g>
+<g font-family="Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" text-anchor="middle">
+<text x="69.5" y="18.5" fill="#ffffff" font-weight="600">fuzzy-rough-learn</text>
+<text x="167.0" y="18.5" fill="#111216">0.2.2</text></g></svg>

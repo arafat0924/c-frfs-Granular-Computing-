@@ -1,110 +1,162 @@
-# C-FRFS — Consensus Fuzzy-Rough Feature Selection
+<p align="center">
+  <img src="docs/readme/banner.jpg" width="100%" alt="C-FRFS">
+</p>
 
-**Live demo: [cfrfs.arafatcodes.dev](https://cfrfs.arafatcodes.dev)** — press *Run the vote* to run C-FRFS live on cloud CPUs and see the selected columns and their accuracy.
+<h1 align="center">C-FRFS</h1>
 
-Network intrusion detection works on traffic records with dozens of columns, and most of them do not help to spot attacks. Fuzzy-rough feature selection (FRFS) picks a small set of the *original* columns, so the result stays readable, unlike PCA. But FRFS is unstable: run it on a different sample and it picks different columns.
+<p align="center">Consensus fuzzy-rough feature selection for network intrusion detection, with a live demo you can run in the browser</p>
 
-C-FRFS runs FRFS many times on small random samples and keeps only the columns that at least half of the runs agree on.
+<p align="center">
+  <img src="docs/readme/badge_python.svg">
+  <img src="docs/readme/badge_sklearn.svg">
+  <img src="docs/readme/badge_frlearn.svg">
+  <img src="docs/readme/badge_modal.svg">
+  <img src="docs/readme/badge_data.svg">
+  <img src="docs/readme/badge_course.svg">
+  <img src="docs/readme/badge_license.svg">
+</p>
 
-![C-FRFS web page](docs/screenshot.png)
+<p align="center"><b><a href="https://cfrfs.arafatcodes.dev">cfrfs.arafatcodes.dev</a></b></p>
 
-A team project for a university Granular Computing course.
+<hr>
 
-## Method
+<h3 align="center">About</h3>
 
-```
-data ──► sample 300 rows ×30 ──► FRFS on each ──► majority vote (≥ 50%) ──► kept columns ──► kNN / decision tree
-```
+<table align="center">
+  <tr>
+    <td>
+      <table>
+        <tr><td>🎓 <b>Course</b></td><td>Granular Computing</td></tr>
+        <tr><td>🐍 <b>Built with</b></td><td>Python, scikit-learn, fuzzy-rough-learn</td></tr>
+        <tr><td>🛰️ <b>Data</b></td><td>NSL-KDD and CIC-IoT2023</td></tr>
+        <tr><td>⚡ <b>Live demo</b></td><td><a href="https://cfrfs.arafatcodes.dev">cfrfs.arafatcodes.dev</a></td></tr>
+        <tr><td>👥 <b>Made by</b></td><td>Md. Arafat Hosen and team</td></tr>
+      </table>
+    </td>
+    <td align="center">
+      <img src="docs/readme/phone.jpg" width="170" alt="The demo on a phone">
+    </td>
+  </tr>
+</table>
 
-- **Datasets:** NSL-KDD (41 columns, 5 classes) and CIC-IoT2023 (39 columns, benign + 7 attack families), each capped at 20,000 rows.
-- **Evaluation:** stratified 5-fold cross-validation, macro-F1, kNN and a decision tree, with k = 12 columns for every method.
-- **Compared with:** all columns, a single FRFS run (300 and 1,000 rows), mutual information, chi-squared and PCA.
+<p align="justify">
+A record of network traffic has dozens of columns, and most of them do not help to tell an attack from
+normal traffic. Fuzzy-rough feature selection, FRFS for short, picks a small set of the original columns, so
+the result stays readable for a person, which PCA cannot do. Its weak point is that it is unstable: give it
+a different sample of the data and it picks different columns.
+</p>
 
-## Findings
+<p align="justify">
+C-FRFS fixes that with a vote. It runs FRFS many times, each time on a small random sample, and keeps only
+the columns that at least half of the runs picked. The web page runs the real code on cloud CPUs, so anyone
+can press one button and watch the vote happen, then see how well the kept columns detect attacks.
+</p>
 
-All numbers are macro-F1 means over 5 folds, read from the `results_*` folders in this repo. Differences smaller than the fold-to-fold spread are treated as ties.
+<hr>
 
-1. **The vote makes the selection repeatable.** On NSL-KDD, two independent C-FRFS runs agree on 0.94 of their columns (Jaccard), against 0.84 for two single FRFS runs.
-2. **It does not make detection more accurate.** On NSL-KDD with a decision tree, C-FRFS scores 0.841 ± 0.086 and a single FRFS run 0.834 ± 0.088, a tie. On CIC-IoT2023 (8 classes), using all 39 columns (0.641) beats every 12-column set, C-FRFS included (0.603).
-3. **A flaw in the baseline, found and fixed.** On 300 rows, FRFS reaches its best possible score after about 3 columns. The remaining picks are ties, and the library settles them by column order, so most of the "12 selected columns" were simply the first columns in the file. That inflated the earlier stability numbers. A re-run that breaks ties at random (`--random-ties`, folders `results_fixed_rt*`) shows the honest picture:
-   - The vote keeps only about 3 columns.
-   - Accuracy drops, e.g. NSL-KDD decision tree 0.642 against 0.770 with all columns.
-   - The vote is far more stable across folds than a single FRFS run: 0.64 against 0.26 on NSL-KDD, and 0.85 against 0.23 on CIC-IoT2023.
+<h3 align="center">Screenshots</h3>
 
-## Live demo
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/readme/live_nsl.jpg" width="420"><br><sub>A live vote on NSL-KDD</sub></td>
+    <td align="center"><img src="docs/readme/live_cic.jpg" width="420"><br><sub>A live vote on CIC-IoT2023</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/readme/results.jpg" width="420"><br><sub>All measured results</sub></td>
+    <td align="center"><img src="docs/readme/method.jpg" width="420"><br><sub>How it works, in plain words</sub></td>
+  </tr>
+</table>
 
-The page is static (served by nginx). The *Run the vote* button calls a small API on [Modal](https://modal.com), which runs the real code on 8 CPU cores:
+<hr>
 
-1. split the dataset (20,000 rows) 80/20, stratified;
-2. run FRFS on 30 (or fewer) 300-row samples of the 80%, in parallel, and stream each finished run to the page;
-3. keep the columns picked by at least half of the runs;
-4. train a decision tree and kNN on the kept columns and on all columns, and score both on the held-out 20%.
+<h3 align="center">How It Works</h3>
 
-The *Random tie-breaking* switch (on by default) chooses between the honest version and the original file-order behaviour, so the column-order effect can be seen live. No GPU is used: FRFS and the classifiers are CPU code (numpy, scikit-learn). An idle server shuts down after 3 minutes and needs about 20 s to wake up; the page wakes it when it loads.
+<p align="center">
+  <img src="docs/readme/pipeline.svg" width="830" alt="The C-FRFS pipeline">
+</p>
 
-## Repository
+<p align="justify">
+FRFS adds columns one at a time, always the one that makes the most records clearly belong to their class.
+Its cost grows with the square of the row count, so every run uses only 300 rows. C-FRFS draws 30 such
+samples, runs FRFS on each, counts how often every column was picked and keeps the ones picked in at least
+half of the runs. To test it, we use 5-fold cross-validation on 20,000 rows with a decision tree and kNN, and
+compare against all columns, a single FRFS run, mutual information, chi-squared and PCA.
+</p>
 
-| Path | What it is |
-|---|---|
-| `src/cfrfs.py` | C-FRFS: sampling, one FRFS run, the vote, Jaccard stability |
-| `src/data.py`, `src/cici.py` | NSL-KDD and CIC-IoT2023 loaders |
-| `src/baselines.py` | all columns, MI, chi-squared, PCA, single FRFS |
-| `src/evaluate.py`, `src/run_all.py` | 5-fold experiment and command-line entry point |
-| `src/attack_map.py`, `src/figures.py`, `src/robustness.py`, `src/reproduce.py` | per-class columns, charts, sample-size sweep, determinism check |
-| `scripts/` | CIC-IoT2023 download and the FRFS saturation curve |
-| `modal_app/` | the live demo: run logic (`live.py`), the Modal app (`cfrfs_modal.py`), data preparation |
-| `webapp/` | the web page, a small local test server, and the static-site builder |
-| `results*/` | result tables (JSON/CSV) and charts for every run |
+<hr>
 
-## Run it
+<h3 align="center">What We Found</h3>
 
-Python 3.12. FRFS cost grows with the square of the row count, so it is only ever run on samples of 300–1,000 rows.
+<p align="center">
+  <img src="docs/readme/findings.svg" width="830" alt="Stability and accuracy">
+</p>
+
+<p align="justify">
+The vote does what it was built for. The kept columns are far more repeatable than the columns of a single
+FRFS run: on NSL-KDD the folds agree 0.64 against 0.26, on CIC-IoT2023 0.85 against 0.23.
+</p>
+
+<p align="justify">
+It does not make detection better. Using all columns still scores higher, because the vote keeps only about
+three columns. We also found a flaw on the way: on 300 rows FRFS reaches its best score after about three
+picks, and the library settles the remaining ties by column order. Most of the "12 selected columns" in our
+first runs were simply the first columns in the file. We fixed it by breaking ties at random, and all the
+numbers above come from the fixed runs. The live demo has a switch, so the old behaviour can be seen too.
+</p>
+
+<hr>
+
+<h3 align="center">The Live Demo</h3>
+
+<p align="justify">
+The page itself is a set of static files. The <b>Run the vote</b> button calls a small API on
+<a href="https://modal.com">Modal</a> that runs on 8 CPU cores, no GPU, because FRFS and the classifiers are
+plain CPU code. It splits the data 80/20, runs the FRFS runs in parallel on the 80% and streams every
+finished run to the page, so the bars fill up live. After the vote it trains a decision tree and kNN on the
+kept columns and on all columns and scores both on the 20% the vote never saw. The server shuts down when
+nobody uses it and takes about 20 seconds to wake up, so the page wakes it as soon as it opens.
+</p>
+
+<hr>
+
+<h3 align="center">Run It</h3>
 
 ```bash
-python -m pip install -r requirements.txt
+pip install -r requirements.txt
 
-# NSL-KDD (not included in this repo)
+# NSL-KDD, about 19 MB
 mkdir data
 curl -L -o data/KDDTrain.txt "https://cdn.jsdelivr.net/gh/defcom17/NSL_KDD@master/KDDTrain+.txt"
 
-python -m src.cfrfs                                   # quick self-test
-python -m src.run_all --fixed --runs 30               # full experiment, about 25 min on CPU
-python -m src.run_all --fixed --random-ties --runs 30 # with random tie-breaking
-
-# CIC-IoT2023: python scripts/fetch_cici2023.py, then --dataset cici2023 --labels group
-
-# live demo on Modal (pip install modal fastapi; modal setup)
-python -m modal_app.prepare_data nslkdd               # -> modal_app/build/nslkdd.npz
-modal volume create cfrfs-data
-modal volume put cfrfs-data modal_app/build/nslkdd.npz /nslkdd.npz
-modal run --detach -m modal_app.cfrfs_modal::prepare_cici   # CIC-IoT2023, prepared on Modal (~5 min)
-modal deploy -m modal_app.cfrfs_modal                 # prints the API URL
-
-# web page
-python -m webapp.build_static --api https://<your-modal-url>   # static site in webapp/dist/
-python -m modal_app.test_live                         # self-test of the live run logic
+python -m src.cfrfs                                     # quick self-test
+python -m src.run_all --fixed --random-ties --runs 30   # the full experiment, about 25 min on a CPU
 ```
 
-## Data
+<p align="justify">
+<code>src</code> holds the method, the data loaders, the baselines and
+the experiment. <code>modal_app</code> holds the live demo: the run logic in <code>live.py</code> and the Modal
+app in <code>cfrfs_modal.py</code>, deployed with <code>modal deploy -m modal_app.cfrfs_modal</code>.
+<code>webapp</code> holds the page and <code>build_static.py</code>, which turns it into the static site, and
+<code>scripts</code> downloads CIC-IoT2023 and draws the FRFS saturation curve.
+The <code>results</code> folders keep every result table and chart, so no number in this file has to be
+taken on trust.
+</p>
 
-The datasets are not included.
+<hr>
 
-- **NSL-KDD:** Tavallaee et al., *A Detailed Analysis of the KDD CUP 99 Data Set*, 2009.
-- **CIC-IoT2023:** Neto et al., *CICIoT2023*, Sensors 23(13), 2023. The script samples a third-party Hugging Face copy, at most 20,000 rows per label.
+<h3 align="center">Data and References</h3>
 
-## Limits
+<p align="justify">
+The datasets are not included. NSL-KDD comes from Tavallaee et al., 2009, and CIC-IoT2023 from Neto et al.,
+Sensors 23(13), 2023, sampled from a public copy on Hugging Face. NSL-KDD is not IoT traffic, so every IoT
+claim rests on CIC-IoT2023. The method builds on Jensen and Shen, IEEE TFS 17(4), 2009 and IEEE TKDE 16(12),
+2004, and uses fuzzy-rough-learn by Lenz et al., 2020.
+</p>
 
-- One seed, one 20,000-row sample, and k = 12 not tuned.
-- NSL-KDD is not IoT traffic.
-- NSL-KDD's rarest class (U2R) has only 8 rows.
-- Results move slightly between library versions; the exact versions are in `requirements-lock.txt`.
+<p align="justify">
+<sub>Code under the MIT License. Font: Lexend, under the SIL Open Font License.</sub>
+</p>
 
-## References
+<hr>
 
-- Jensen & Shen, *New Approaches to Fuzzy-Rough Feature Selection*, IEEE TFS 17(4), 2009
-- Jensen & Shen, *Semantics-Preserving Dimensionality Reduction*, IEEE TKDE 16(12), 2004
-- Lenz et al., *fuzzy-rough-learn 0.1*, IJCRS 2020
-
-## License
-
-MIT, see [LICENSE](LICENSE). The bundled Lexend font is under the SIL Open Font License.
+<p align="center">Made for the Granular Computing course by <b>Md. Arafat Hosen</b> and team 🛡️</p>
